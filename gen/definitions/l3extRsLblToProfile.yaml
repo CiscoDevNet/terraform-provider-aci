@@ -43,8 +43,6 @@ test_config:
         - class_name: fvTenant
       reference: aci_l3_outside.test.id
     role: parent
-    target_classes:
-    - rtctrlProfile
   - class_name: rtctrlProfile
     dependencies:
     - class_name: fvTenant

@@ -103,7 +103,7 @@ All examples for the Relation To Contract Master resource can be found in the [e
     - [vnsSDEPpInfo](https://pubhub.devnetcloud.com/media/model-doc-latest/docs/app/index.html#/objects/vnsSDEPpInfo/overview)
     - [vnsSHEPpInfo](https://pubhub.devnetcloud.com/media/model-doc-latest/docs/app/index.html#/objects/vnsSHEPpInfo/overview)
 
-* `target_dn` (tDn) - (string) The distinguished name (DN) of the target object.
+* `target_dn` (tDn) - (string) The distinguished name (DN) of a contract master of the same type and in the same tenant as the inheriting object.
 
 ### Read-Only ###
 

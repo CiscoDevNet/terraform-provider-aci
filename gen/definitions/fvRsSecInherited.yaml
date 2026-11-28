@@ -15,10 +15,14 @@ documentation:
 example_parent_class: fvAEPg
 properties:
   tDn:
+    documentation:
+      description: The distinguished name (DN) of a contract master of the same type
+        and in the same tenant as the inheriting object.
     test_config:
       datasource_missing:
       - config_value: uni/tn-name_1/ap-name_1/epg-name_2_not_existing
 relation_info:
+  target_matches_parent_class: true
   to_classes:
   - fvAEPg
   - fvESg
@@ -30,14 +34,10 @@ test_config:
     dependencies:
     - class_name: fvAp
     role: parent
-    target_classes:
-    - fvAEPg
   - class_name: fvESg
     dependencies:
     - class_name: fvAp
     role: parent
-    target_classes:
-    - fvESg
   - class_name: l3extInstP
     dependencies:
     - class_name: l3extOut
@@ -54,8 +54,6 @@ test_config:
         - class_name: fvTenant
       reference: aci_l3_outside.test.id
     role: parent
-    target_classes:
-    - l3extInstP
   - class_name: fvESg
     dependencies:
     - class_name: fvAp

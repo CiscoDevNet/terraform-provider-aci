@@ -13,8 +13,6 @@ test_config:
   dependencies:
   - class_name: netflowExporterPol
     role: parent
-    target_classes:
-    - fvAEPg
   - class_name: fvAEPg
     reference: uni/tn-test_name/ap-test_name/epg-test_epg
     reference_type: static

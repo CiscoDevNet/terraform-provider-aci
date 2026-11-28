@@ -387,7 +387,7 @@ type RelationInfoDefinition struct {
 	// block. Used to opt out of relational handling for classes whose meta declares a relation
 	// that should not be exposed by the provider. Mutually exclusive with the override fields
 	// below; an error is returned during generation when `Disabled` is combined with any of
-	// `Type`, `FromClass`, or `ToClasses`.
+	// `Type`, `FromClass`, `ToClasses`, or `TargetMatchesParentClass`.
 	Disabled bool `yaml:"disabled"`
 	// Relationship type. Valid values: "named", "explicit". Zero value (UndefinedRelationshipType)
 	// means "no override" — fall back to meta `relationInfo.type`.
@@ -401,6 +401,8 @@ type RelationInfoDefinition struct {
 	// class is listed, the class definition must also provide an explicit `resource_name`
 	// since auto-naming from a single target is no longer meaningful.
 	ToClasses []string `yaml:"to_classes"`
+	// Restrict a concrete placement to targets of the immediate parent's class.
+	TargetMatchesParentClass bool `yaml:"target_matches_parent_class"`
 }
 
 type ClassDefinition struct {
@@ -517,10 +519,6 @@ type TestDependencyDefinition struct {
 	ReferenceType ReferenceTypeEnum `yaml:"reference_type"`
 	// Role of this dependency. Valid values: "parent", "target". Required at top level, empty for nested.
 	Role TestDependencyRoleEnum `yaml:"role"`
-	// Target classes associated with this parent dependency for polymorphic relations.
-	// Generated examples use this mapping to select a compatible target for the
-	// representative parent placement.
-	TargetClasses []string `yaml:"target_classes"`
 	// Recursive dependencies: resources that THIS dependency needs to exist first.
 	Dependencies []TestDependencyDefinition `yaml:"dependencies"`
 	// OrderOnly makes this nested dependency an explicit Terraform depends_on

@@ -185,7 +185,7 @@ func nestedDocumentationClassesForSection(parent *Class, ds *DataStore, required
 			continue
 		}
 		child := &childClass
-		nestedClasses = append(nestedClasses, nestedDocumentationClass(child, parent, 0))
+		nestedClasses = append(nestedClasses, nestedDocumentationClass(child, parent, ds, 0))
 		nestedClasses = append(nestedClasses, nestedDocumentationClasses(child, ds, 1)...)
 	}
 	return nestedClasses
@@ -199,13 +199,18 @@ func nestedDocumentationClasses(parent *Class, ds *DataStore, depth int) []Neste
 			continue
 		}
 		child := &childClass
-		nestedClasses = append(nestedClasses, nestedDocumentationClass(child, parent, depth))
+		nestedClasses = append(nestedClasses, nestedDocumentationClass(child, parent, ds, depth))
 		nestedClasses = append(nestedClasses, nestedDocumentationClasses(child, ds, depth+1)...)
 	}
 	return nestedClasses
 }
 
-func nestedDocumentationClass(child, parent *Class, depth int) NestedDocumentationClass {
+func nestedDocumentationClass(child, parent *Class, ds *DataStore, depth int) NestedDocumentationClass {
+	// The traversal owns this child copy; canonical relation targets remain available to other parents.
+	if child.Relation.TargetMatchesParentClass {
+		child.Relation.ToClasses = child.Relation.targetClassesForParent(parent.Name)
+		child.Documentation.setDescriptionWhenDefinedAsChild(child, ds)
+	}
 	supportedVersions := ""
 	if child.SupportedVersions != nil && !child.SupportedVersions.Covers(parent.SupportedVersions) {
 		supportedVersions = documentationVersions(child.SupportedVersions)

@@ -28,8 +28,6 @@ test_config:
     dependencies:
     - class_name: fvAp
     role: parent
-    target_classes:
-    - fabricNode
   - class_name: fabricNode
     reference: topology/pod-1/node-101
     reference_type: static

@@ -38,7 +38,7 @@ func fvRsSecInheritedSchemaDefinition() modelHelpers.ClassSchema {
 				Type:            modelHelpers.StringProperty,
 				Required:        true,
 				RequiresReplace: true,
-				Description:     "The distinguished name (DN) of the target object.",
+				Description:     "The distinguished name (DN) of a contract master of the same type and in the same tenant as the inheriting object.",
 			},
 		},
 		Children: map[string]modelHelpers.ChildSchema{

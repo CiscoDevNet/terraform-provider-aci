@@ -283,7 +283,7 @@ type TestDependency struct {
 }
 ```
 
-`SourceReference` preserves the definition or auto-resolution address used to identify and deduplicate a dependency. `Reference` is its canonical Terraform address after normalization, and `TestInstance` is the corresponding one-based instance number. `TargetClasses` is meaningful on a Parent dependency and records which target classes are compatible with that parent in a polymorphic relation. During example normalization, this semantic class mapping is used to select the target; any exceptional displayed value belongs to the target property's `example_config`.
+`SourceReference` preserves the definition or auto-resolution address used to identify and deduplicate a dependency. `Reference` is its canonical Terraform address after normalization, and `TestInstance` is the corresponding one-based instance number. `TargetClasses` is derived on Parent dependencies from the classes declared with `role: target`. A relation can restrict those classes to the parent's concrete class using `relation_info.target_matches_parent_class`. During example normalization, this semantic class mapping is used to select the target; any exceptional displayed value belongs to the target property's `example_config`.
 
 ### 3.2 Role (Parent/Target)
 
@@ -430,7 +430,7 @@ resource. This is an explicit definition setting, not something inferred from
 APIC metadata: metadata describes ACI containment, not Terraform configuration
 ownership. Persistent source corrections belong in the migration script.
 
-For a polymorphic relation, a Parent dependency can additionally declare `target_classes: [fvAEPg]`. This retains the legacy parent-to-target association and lets class-scoped renderers choose a compatible target without encoding the selection in the template.
+For a relation whose target must match its immediate parent's concrete class, set `relation_info.target_matches_parent_class: true`. Contract inheritance (`fvRsSecInherited`) uses this rule: an application EPG inherits from an application EPG, an ESG from an ESG, and an external EPG from an external EPG, in the same tenant. The datastore narrows nested documentation and fixture target selection for each placement while retaining the complete `relation_info.to_classes` list for the standalone relation. Ordinary fixtures select their targets through `role: target` and property values; no `target_classes` dependency input is needed.
 
 By default, `test_config.dependencies` is additive for ordinary prerequisites.
 Parent and Target roles are authoritative: once an explicit top-level entry for
@@ -461,7 +461,7 @@ test_config:
   non-identifying properties prefer an explicit or documented APIC default,
   then Update, and finally Create.
 
-No per-instance disambiguation is applied. String-typed naming attributes (members of `IdentifiedBy`) auto-derive to distinct Create/Update values via §2.4 (`"<attr>_1"` and `"<attr>_2"`), so set-type children (`tagAnnotation`, `tagTag`, …) land on distinct APIC DNs naturally. For polymorphic relation children, `TargetClasses` on the matching Parent dependency selects a target compatible with the owning parent class. Explicit `embedded_instances` values take precedence.
+No per-instance disambiguation is applied. String-typed naming attributes (members of `IdentifiedBy`) auto-derive to distinct Create/Update values via §2.4 (`"<attr>_1"` and `"<attr>_2"`), so set-type children (`tagAnnotation`, `tagTag`, …) land on distinct APIC DNs naturally. For relation children with `target_matches_parent_class`, the derived `TargetClasses` on the matching Parent dependency selects a target compatible with the owning parent class. Other fixture property values remain unchanged. Explicit `embedded_instances` values take precedence.
 
 Recursive: Each child class's own `Children` are resolved the same way and attached as nested `TestChild` entries.
 
@@ -557,7 +557,7 @@ Loop 5 must follow all test-data loops because it is a read-only projection of t
 |----------|----------------|
 | Multi-target relations | `test_config.dependencies` with Role=target for the target instances exercised by tests/examples; at least one explicit Target is required |
 | Definition-only parent or target | Explicit `test_config.dependencies`; add a structured `property.example_config` reference on `parentDn` or `tDn` when the public example also needs a resource. A name-only definition is never treated as proof of an artifact. |
-| Parent-specific target selection | `target_classes` on that Parent dependency; public examples use the mapping to select a compatible target |
+| Target must match the parent's concrete class | `relation_info.target_matches_parent_class: true`; nested documentation and fixture selection use the immediate parent's class |
 | Static DN references | `test_config.dependencies` with `reference_type: "static"` |
 | Plain DN/reference property | `property.reference.classes` and, when needed, `example_class` or `example_attribute` |
 | Public example intentionally differs from normalized test data | Sparse `property.example_config.minimum` and/or `property.example_config.full` |
@@ -642,7 +642,7 @@ test_config:
 
 ### 7.5 Multi-target override example (fvRsDomAtt)
 
-`fvRsDomAtt` is a multi-target relation: its meta `toMo` is the abstract `infra:DomP`, while `relation_info.to_classes` names the four concrete domain types. Multi-target relations disable target auto-resolution, so the definition declares the target instances represented in normalized test data. The retained `target_classes` value associates the selected `fvAEPg` parent with `vmmDomP`.
+`fvRsDomAtt` is a multi-target relation: its meta `toMo` is the abstract `infra:DomP`, while `relation_info.to_classes` names the four concrete domain types. Multi-target relations disable target auto-resolution, so the definition declares the target instances represented in normalized test data. The `role: target` entry selects `vmmDomP`; the datastore derives the parent dependency's target-class mapping from that entry.
 
 ```yaml
 test_config:
@@ -650,7 +650,6 @@ test_config:
     - class_name: fvAEPg
       reference: "aci_application_epg.test.id"
       role: "parent"
-      target_classes: [vmmDomP]
     - class_name: vmmDomP
       reference: "uni/vmmp-VMware/dom-domain_1"
       reference_type: "static"

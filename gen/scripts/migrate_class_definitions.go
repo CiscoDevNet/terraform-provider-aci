@@ -2205,7 +2205,7 @@ func migrateProperties(file, className string, legacy map[string]any, tally *key
 			// SetModelTestDependencies-driven auto-union of child-class
 			// `targets:` lists. Child dependencies are now value-driven,
 			// so no cross-product exists to subtract from. Positive
-			// parent-to-target choices are retained through TargetClasses.
+			// Compatible target choices are derived from the relation and target dependencies.
 			fmt.Printf("DROP: %s: exclude_targets=%v (child dependencies are value-driven; parent-target mappings are preserved)\n", file, val)
 		}
 	}
@@ -2790,13 +2790,6 @@ func applyCanonicalDefinitionCorrections(className string, out *data.ClassDefini
 				dependency.ReferenceType = data.ResourceReference
 			}
 		}
-	case "netflowRsExporterToEPg":
-		for dependencyIndex := range out.TestConfig.Dependencies {
-			dependency := &out.TestConfig.Dependencies[dependencyIndex]
-			if dependency.ClassName == "netflowExporterPol" && dependency.Role == data.Parent {
-				dependency.TargetClasses = []string{"fvAEPg"}
-			}
-		}
 	case "netflowRsMonitorToExporter":
 		for dependencyIndex := range out.TestConfig.Dependencies {
 			dependency := &out.TestConfig.Dependencies[dependencyIndex]
@@ -3045,6 +3038,11 @@ func applyCanonicalDefinitionCorrections(className string, out *data.ClassDefini
 		}
 	}
 	if className == "fvRsSecInherited" {
+		// Contract inheritance follows the concrete inheritor type, rather than every fvEPg subtype.
+		out.RelationInfo.TargetMatchesParentClass = true
+		property := out.Properties["tDn"]
+		property.Documentation.Description = "The distinguished name (DN) of a contract master of the same type and in the same tenant as the inheriting object."
+		out.Properties["tDn"] = property
 		// Apply after generic legacy-name cleanup: parent and target objects need distinct names.
 		targetCount := 0
 		for index := range out.TestConfig.Dependencies {
@@ -3243,7 +3241,6 @@ func replaceCanonicalRelationTargets(out *data.ClassDefinition, className, resou
 
 func cloneTestDependencyDefinition(source data.TestDependencyDefinition) data.TestDependencyDefinition {
 	clone := source
-	clone.TargetClasses = append([]string(nil), source.TargetClasses...)
 	clone.Dependencies = make([]data.TestDependencyDefinition, len(source.Dependencies))
 	for index, dependency := range source.Dependencies {
 		clone.Dependencies[index] = cloneTestDependencyDefinition(dependency)
@@ -4211,8 +4208,8 @@ func normalizeLegacyDependencyEntry(entry map[any]any) {
 //	properties             -> ConfigOverrides.
 //	parent_dependency      -> recursive single-level Dependencies[] entry.
 //	parent_dependency_name -> the dep's Reference (rare, 1 file today).
-//	target_classes         -> TargetClasses on the parent dependency and
-//	                          union input for missing concrete ToClasses.
+//	target_classes         -> union input for missing concrete ToClasses;
+//	                          canonical fixture mappings are derived from target roles.
 //	class_in_parent        -> dropped (covered by the recursive dependency
 //	                          shape; warn if data ever differs).
 //
@@ -4263,9 +4260,8 @@ func migrateParents(file, selfClass string, val any, out *data.ClassDefinition) 
 			continue
 		}
 		dep := data.TestDependencyDefinition{
-			ClassName:     className,
-			Role:          data.Parent,
-			TargetClasses: asStringSlice(entry["target_classes"]),
+			ClassName: className,
+			Role:      data.Parent,
 		}
 		if pd, ok := entry["parent_dn"].(string); ok && pd != "" {
 			dep.Reference = pd
@@ -4301,7 +4297,7 @@ func migrateParents(file, selfClass string, val any, out *data.ClassDefinition) 
 	// Polymorphic-same-type completion (section 8.6): when every parent's
 	// entry's target_classes list is exactly [class_name] (1:1 match), the
 	// resolved Relation.ToClasses must include the distinct union of those
-	// class names. The per-parent mapping itself remains on TargetClasses. Only
+	// class names. Canonical parent mappings are derived by the loader. Only
 	// fvRsSecInherited triggers today, expanding ToClasses from
 	// [fvAEPg, fvESg] to [fvAEPg, fvESg, l3extInstP].
 	if len(samples) < 2 {
@@ -4550,9 +4546,6 @@ func projectTestDependency(d data.TestDependencyDefinition) map[string]any {
 	}
 	if d.Role != data.UndefinedRole {
 		m["role"] = d.Role.String()
-	}
-	if len(d.TargetClasses) > 0 {
-		m["target_classes"] = d.TargetClasses
 	}
 	if d.OrderOnly {
 		m["order_only"] = d.OrderOnly
@@ -4832,7 +4825,7 @@ func hasMigratedData(c data.ClassDefinition) bool {
 	if len(c.StateUpgrades) > 0 {
 		return true
 	}
-	if len(c.RelationInfo.ToClasses) > 0 || c.RelationInfo.FromClass != "" || c.RelationInfo.Disabled || c.RelationInfo.Type != data.UndefinedRelationshipType {
+	if len(c.RelationInfo.ToClasses) > 0 || c.RelationInfo.FromClass != "" || c.RelationInfo.Disabled || c.RelationInfo.Type != data.UndefinedRelationshipType || c.RelationInfo.TargetMatchesParentClass {
 		return true
 	}
 	if len(c.ExcludeChildren) > 0 || len(c.ExcludeParents) > 0 || len(c.IdentifiedBy) > 0 || len(c.IncludeChildren) > 0 || len(c.IncludeParents) > 0 {
@@ -4933,6 +4926,9 @@ func marshalView(c data.ClassDefinition) map[string]any {
 	}
 	if len(c.RelationInfo.ToClasses) > 0 {
 		rel["to_classes"] = c.RelationInfo.ToClasses
+	}
+	if c.RelationInfo.TargetMatchesParentClass {
+		rel["target_matches_parent_class"] = true
 	}
 	if len(rel) > 0 {
 		out["relation_info"] = rel

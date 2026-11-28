@@ -350,6 +350,29 @@ func TestSetRelation(t *testing.T) {
 
 	testCases := []test.TestCase{
 		{
+			Name: "test_target_matches_parent_class",
+			Input: setRelationInput{
+				ClassName: "fvRsSecInherited",
+				MetaFileContent: map[string]any{"relationInfo": map[string]any{
+					"type": "explicit", "fromMo": "fv:EPg", "toMo": "fv:EPg",
+				}},
+				ClassDefinition: ClassDefinition{RelationInfo: RelationInfoDefinition{
+					ToClasses: []string{"fvAEPg", "fvESg", "l3extInstP"}, TargetMatchesParentClass: true,
+				}},
+			},
+			Expected: setRelationExpected{
+				FromClass: testClassName("fvEPg"), ToClasses: []*ClassName{testClassName("fvAEPg"), testClassName("fvESg"), testClassName("l3extInstP")},
+				Type: Explicit, RelationalClass: true,
+			},
+		},
+		{
+			Name: "test_disabled_parent_target_constraint_conflict",
+			Input: setRelationInput{ClassName: "fvRsSecInherited", ClassDefinition: ClassDefinition{
+				RelationInfo: RelationInfoDefinition{Disabled: true, TargetMatchesParentClass: true},
+			}},
+			Expected: setRelationExpected{Error: true, ErrorMsg: "target_matches_parent_class"},
+		},
+		{
 			Name: "test_no_relation",
 			Input: setRelationInput{
 				ClassName:       "fvTenant",
@@ -550,7 +573,7 @@ func TestSetRelation(t *testing.T) {
 			},
 			Expected: setRelationExpected{
 				Error:    true,
-				ErrorMsg: "relation_info.disabled is mutually exclusive with type, from_class, and to_classes",
+				ErrorMsg: "relation_info.disabled is mutually exclusive with type, from_class, to_classes, and target_matches_parent_class",
 			},
 		},
 	}
@@ -580,6 +603,74 @@ func TestSetRelation(t *testing.T) {
 			assert.Equal(t, expected.Type, class.Relation.Type, test.MessageEqual(expected.Type, class.Relation.Type, testCase.Name))
 			assert.Equal(t, expected.IncludeFrom, class.Relation.IncludeFrom, test.MessageEqual(expected.IncludeFrom, class.Relation.IncludeFrom, testCase.Name))
 			assert.Equal(t, expected.RelationalClass, class.Relation.RelationalClass, test.MessageEqual(expected.RelationalClass, class.Relation.RelationalClass, testCase.Name))
+			assert.Equal(t, input.ClassDefinition.RelationInfo.TargetMatchesParentClass, class.Relation.TargetMatchesParentClass)
+		})
+	}
+}
+
+func TestRelationTargetClassesForParent(t *testing.T) {
+	t.Parallel()
+	type input struct {
+		Parent string
+		Match  bool
+	}
+	testCases := []test.TestCase{
+		{Name: "application_epg", Input: input{Parent: "fvAEPg", Match: true}, Expected: []string{"fvAEPg"}},
+		{Name: "endpoint_security_group", Input: input{Parent: "fvESg", Match: true}, Expected: []string{"fvESg"}},
+		{Name: "external_epg", Input: input{Parent: "l3extInstP", Match: true}, Expected: []string{"l3extInstP"}},
+		{Name: "standalone_keeps_all_targets", Input: input{Match: true}, Expected: []string{"fvAEPg", "fvESg", "l3extInstP"}},
+		{Name: "unconstrained_keeps_all_targets", Input: input{Parent: "fvAEPg"}, Expected: []string{"fvAEPg", "fvESg", "l3extInstP"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			value := testCase.Input.(input)
+			relation := Relation{TargetMatchesParentClass: value.Match, ToClasses: []*ClassName{testClassName("fvAEPg"), testClassName("fvESg"), testClassName("l3extInstP")}}
+			var parent *ClassName
+			if value.Parent != "" {
+				parent = testClassName(value.Parent)
+			}
+			var actual []string
+			for _, class := range relation.targetClassesForParent(parent) {
+				actual = append(actual, class.String())
+			}
+			assert.Equal(t, testCase.Expected, actual)
+			assert.Len(t, relation.ToClasses, 3)
+		})
+	}
+}
+
+func TestSetTestTargetClasses(t *testing.T) {
+	t.Parallel()
+	testCases := []test.TestCase{
+		{Name: "same_parent_class", Input: true, Expected: [][]string{{"fvAEPg"}, {"fvESg"}}},
+		{Name: "derive_declared_targets", Input: false, Expected: [][]string{{"fvAEPg", "fvESg"}, {"fvAEPg", "fvESg"}}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			class := Class{
+				Relation: Relation{TargetMatchesParentClass: testCase.Input.(bool)},
+				TestDependencies: []*TestDependency{
+					{Class: testClassName("fvAEPg"), Role: Parent},
+					{Class: testClassName("fvESg"), Role: Parent},
+					{Class: testClassName("fvAEPg"), Role: Target},
+					{Class: testClassName("fvAEPg"), Role: Target},
+					{Class: testClassName("fvESg"), Role: Target},
+					{Class: testClassName("fvAp")},
+				},
+			}
+			class.setTestTargetClasses()
+			actual := make([][]string, 2)
+			for index := range actual {
+				for _, target := range class.TestDependencies[index].TargetClasses {
+					actual[index] = append(actual[index], target.String())
+				}
+			}
+			assert.Equal(t, testCase.Expected, actual)
+			for _, dependency := range class.TestDependencies[2:] {
+				assert.Empty(t, dependency.TargetClasses)
+			}
 		})
 	}
 }
@@ -5208,13 +5299,13 @@ func TestSetCompatibleChildTargetUsesOwningParentMapping(t *testing.T) {
 	owner := Class{Name: endpointSecurityGroup}
 	child := Class{
 		Name:     testClassName("fvRsSecInherited"),
-		Relation: Relation{Type: Explicit},
+		Relation: Relation{Type: Explicit, TargetMatchesParentClass: true},
 		Properties: map[string]*Property{
 			"tDn": {PropertyName: "tDn", AttributeName: "target_dn"},
 		},
 		TestDependencies: []*TestDependency{
-			{Class: applicationEPG, Role: Parent, TargetClasses: []*ClassName{applicationEPG}},
-			{Class: endpointSecurityGroup, Role: Parent, TargetClasses: []*ClassName{endpointSecurityGroup}},
+			{Class: applicationEPG, Role: Parent},
+			{Class: endpointSecurityGroup, Role: Parent},
 			{Class: applicationEPG, Reference: "aci_application_epg.test_1.id", ReferenceType: ResourceReference, Role: Target},
 			{Class: endpointSecurityGroup, Reference: "aci_endpoint_security_group.test_1.id", ReferenceType: ResourceReference, Role: Target},
 			{Class: endpointSecurityGroup, Reference: "aci_endpoint_security_group.test_2.id", ReferenceType: ResourceReference, Role: Target},
@@ -5222,6 +5313,7 @@ func TestSetCompatibleChildTargetUsesOwningParentMapping(t *testing.T) {
 	}
 	instance := TestChildInstance{Properties: map[string]TestValueScenario{}}
 
+	child.setTestTargetClasses()
 	owner.setCompatibleChildTarget(&child, &instance, 1)
 
 	scenario, ok := instance.Properties["target_dn"]
@@ -5230,6 +5322,24 @@ func TestSetCompatibleChildTargetUsesOwningParentMapping(t *testing.T) {
 	}
 	assert.Equal(t, "aci_endpoint_security_group.test_2.id", scenario.Entries[0].ConfigValue)
 	assert.Equal(t, ReferenceValue, scenario.Entries[0].ValueType)
+}
+
+func TestUnconstrainedChildTargetPreservesFixtureValue(t *testing.T) {
+	t.Parallel()
+	owner := Class{Name: testClassName("fvAEPg")}
+	child := Class{
+		Relation:   Relation{Type: Explicit},
+		Properties: map[string]*Property{"tDn": {PropertyName: "tDn", AttributeName: "target_dn"}},
+		TestDependencies: []*TestDependency{
+			{Class: owner.Name, Role: Parent},
+			{Class: testClassName("infraAccBndlSubgrp"), Role: Target, Reference: "aci_leaf_access_bundle_policy_sub_group.test_1.id", ReferenceType: ResourceReference},
+		},
+	}
+	child.setTestTargetClasses()
+	expected := testValueScenario(TestValueEntry{ConfigValue: "uni/infra/funcprof/accbundle-example/subgroup-example", ConfigInclude: true, ValueType: StringValue})
+	instance := TestChildInstance{Properties: map[string]TestValueScenario{"target_dn": expected}}
+	owner.setCompatibleChildTarget(&child, &instance, 0)
+	assert.Equal(t, expected, instance.Properties["target_dn"])
 }
 
 func TestSetChildTestValues(t *testing.T) {

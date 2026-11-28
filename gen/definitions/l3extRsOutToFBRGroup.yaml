@@ -26,8 +26,6 @@ test_config:
       - class_name: fvTenant
     reference: aci_l3_outside.test.id
     role: parent
-    target_classes:
-    - fvFBRGroup
   - class_name: fvFBRGroup
     dependencies:
     - class_name: fvCtx

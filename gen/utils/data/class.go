@@ -187,6 +187,8 @@ type Relation struct {
 	// indicates a multi-target (plural) relation, in which case the class definition
 	// must provide an explicit `resource_name`.
 	ToClasses []*ClassName
+	// The target must have the same concrete class as its immediate parent.
+	TargetMatchesParentClass bool
 	// The type of the relationship.
 	Type RelationshipTypeEnum
 }
@@ -213,8 +215,8 @@ type TestDependency struct {
 	// Only meaningful on TOP-LEVEL entries in Class.TestDependencies.
 	// Nested entries (inside Dependencies) are pure prerequisites — Role is UndefinedRole.
 	Role TestDependencyRoleEnum
-	// TargetClasses associates a parent dependency with the compatible targets of a
-	// polymorphic relation. It is empty for target and ordinary parent dependencies.
+	// TargetClasses is derived from target dependencies and the relation's parent constraint.
+	// It is populated only for parent dependencies.
 	TargetClasses []*ClassName
 	// Recursive dependencies: resources that THIS dependency needs to exist first.
 	// These are order-only prerequisites — they have no Role (always UndefinedRole).
@@ -1022,8 +1024,8 @@ func (c *Class) setRelation() error {
 	// exclusive with supplying any other `relation_info` override; mixing them is almost
 	// always a YAML authoring mistake, so fail fast rather than silently ignoring fields.
 	if defRelationInfo.Disabled {
-		if defRelationInfo.Type != UndefinedRelationshipType || defRelationInfo.FromClass != "" || len(defRelationInfo.ToClasses) > 0 {
-			return fmt.Errorf("failed to set relation for class '%s': relation_info.disabled is mutually exclusive with type, from_class, and to_classes", c.Name)
+		if defRelationInfo.Type != UndefinedRelationshipType || defRelationInfo.FromClass != "" || len(defRelationInfo.ToClasses) > 0 || defRelationInfo.TargetMatchesParentClass {
+			return fmt.Errorf("failed to set relation for class '%s': relation_info.disabled is mutually exclusive with type, from_class, to_classes, and target_matches_parent_class", c.Name)
 		}
 		genLogger.Debugf("Class '%s' has relation_info.disabled=true; skipping relational handling.", c.Name)
 		return nil
@@ -1031,11 +1033,12 @@ func (c *Class) setRelation() error {
 
 	// Skip non-relational classes entirely. A class is relational when either the meta file
 	// declares a `relationInfo` block or the definition file supplies a `relation_info` override.
-	if metaRelationInfo == nil && defRelationInfo.Type == UndefinedRelationshipType && defRelationInfo.FromClass == "" && len(defRelationInfo.ToClasses) == 0 {
+	if metaRelationInfo == nil && defRelationInfo.Type == UndefinedRelationshipType && defRelationInfo.FromClass == "" && len(defRelationInfo.ToClasses) == 0 && !defRelationInfo.TargetMatchesParentClass {
 		genLogger.Debugf("Class '%s' is not a relational class; no Relation details to set.", c.Name)
 		return nil
 	}
 	c.Relation.RelationalClass = true
+	c.Relation.TargetMatchesParentClass = defRelationInfo.TargetMatchesParentClass
 
 	// Resolve each relationInfo field with the definition taking precedence over meta.
 	// defRelationInfo.Type.String() returns "" for the UndefinedRelationshipType zero value,
@@ -1099,6 +1102,14 @@ func (c *Class) setRelation() error {
 	genLogger.Debugf("Successfully set Relation details for class '%s'.", c.Name)
 
 	return nil
+}
+
+func (r Relation) targetClassesForParent(parent *ClassName) []*ClassName {
+	// Standalone relation metadata keeps all targets; a concrete placement can narrow them.
+	if r.TargetMatchesParentClass && parent != nil {
+		return []*ClassName{parent}
+	}
+	return r.ToClasses
 }
 
 func (c *Class) setRequiredAsChild() {
@@ -1474,7 +1485,27 @@ func (c *Class) setTestDependencies(ds *DataStore) {
 	c.resolveConfigOverridePlaceholders(testDependencies)
 	c.orderTestDependencies()
 	c.canonicalizeTestDependencies()
+	c.setTestTargetClasses()
 	genLogger.Debugf("Successfully set TestDependencies for class '%s'. Top-level: %d, total in DAG: %d", c.Name, len(c.TestDependencies), len(testDependencies))
+}
+
+func (c *Class) setTestTargetClasses() {
+	// Test fixtures declare their targets through roles; no separate class mapping is needed.
+	var targetClasses []*ClassName
+	for _, dependency := range c.TestDependencies {
+		if dependency.Role == Target && !slices.ContainsFunc(targetClasses, dependency.Class.Equal) {
+			targetClasses = append(targetClasses, dependency.Class)
+		}
+	}
+	for _, dependency := range c.TestDependencies {
+		if dependency.Role != Parent {
+			continue
+		}
+		dependency.TargetClasses = targetClasses
+		if c.Relation.TargetMatchesParentClass {
+			dependency.TargetClasses = c.Relation.targetClassesForParent(dependency.Class)
+		}
+	}
 }
 
 func (c *Class) orderTestDependencies() {
@@ -1579,15 +1610,6 @@ func (c *Class) getTestDependenciesFromDefinitions(testDependencyDefinitions []T
 			IgnoreChanges:   slices.Clone(testDependencyDefinition.IgnoreChanges),
 			ConfigOverrides: testDependencyDefinition.ConfigOverrides,
 		}
-		for _, targetClassName := range testDependencyDefinition.TargetClasses {
-			targetClass, err := NewClassName(targetClassName)
-			if err != nil {
-				ds.ctx.Diagnostics.AddError("Class '%s': dependency '%s' has invalid target class name '%s': %v", c.Name, testDependencyDefinition.ClassName, targetClassName, err)
-				continue
-			}
-			testDependency.TargetClasses = append(testDependency.TargetClasses, targetClass)
-		}
-
 		if reference != "" {
 			testDependencies[reference] = testDependency
 		}
@@ -2216,6 +2238,10 @@ func (c *Class) buildTestChild(ds *DataStore, childClass *Class, childClassName 
 }
 
 func (c *Class) setCompatibleChildTarget(childClass *Class, instance *TestChildInstance, instanceIndex int) {
+	// Ordinary fixtures already select their targets through property values; only the parent-type rule requires remapping.
+	if !childClass.Relation.TargetMatchesParentClass {
+		return
+	}
 	var compatibleTargetClasses []*ClassName
 	for _, dependency := range childClass.TestDependencies {
 		if dependency.Role == Parent && dependency.Class.Equal(c.Name) {

@@ -184,8 +184,6 @@ test_config:
     dependencies:
     - class_name: fvAp
     role: parent
-    target_classes:
-    - vmmDomP
   - class_name: vmmDomP
     reference: uni/vmmp-VMware/dom-domain_1
     reference_type: static

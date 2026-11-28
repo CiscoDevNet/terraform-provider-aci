@@ -1856,6 +1856,74 @@ func TestSetDescriptionWhenDefinedAsChild(t *testing.T) {
 	}
 }
 
+func TestNestedDocumentationTargetsUseContainingClass(t *testing.T) {
+	t.Parallel()
+	test.InitializeTest(t)
+	type input struct {
+		Parent string
+		Match  bool
+		Deep   bool
+	}
+	testCases := []test.TestCase{
+		{Name: "application_epg", Input: input{Parent: "fvAEPg", Match: true}, Expected: []string{"fvAEPg"}},
+		{Name: "endpoint_security_group", Input: input{Parent: "fvESg", Match: true}, Expected: []string{"fvESg"}},
+		{Name: "external_epg", Input: input{Parent: "l3extInstP", Match: true}, Expected: []string{"l3extInstP"}},
+		{Name: "deep_application_epg", Input: input{Parent: "fvAEPg", Match: true, Deep: true}, Expected: []string{"fvAEPg"}},
+		{Name: "unconstrained_relation", Input: input{Parent: "fvAEPg"}, Expected: []string{"fvAEPg", "fvESg", "l3extInstP"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			value := testCase.Input.(input)
+			targets := []*ClassName{testClassName("fvAEPg"), testClassName("fvESg"), testClassName("l3extInstP")}
+			child := Class{
+				Name: testClassName("fvRsSecInherited"), ResourceNameNested: "relation_to_contract_masters",
+				Relation:      Relation{RelationalClass: true, Type: Explicit, ToClasses: targets, TargetMatchesParentClass: value.Match},
+				Documentation: ClassDocumentation{Label: "Relation To Contract Master", ClassName: getDevnetObjectDocumentationLink("fvRsSecInherited")},
+			}
+			store := &DataStore{Classes: map[string]Class{}}
+			for _, target := range targets {
+				store.Classes[target.String()] = Class{Name: target, Documentation: ClassDocumentation{Label: target.String()}}
+			}
+			child.Documentation.setDescriptionWhenDefinedAsChild(&child, store)
+			store.Classes[child.Name.String()] = child
+			parent := store.Classes[value.Parent]
+			parent.Children = []*ClassName{child.Name}
+			root := parent
+			if value.Deep {
+				store.Classes[parent.Name.String()] = parent
+				application := Class{Name: testClassName("fvAp"), Children: []*ClassName{parent.Name}}
+				store.Classes[application.Name.String()] = application
+				root = Class{Name: testClassName("fvTenant"), Children: []*ClassName{application.Name}}
+			}
+			var documented *Class
+			for _, nested := range root.NestedDocumentationClasses(store) {
+				if nested.Class.Name.Equal(child.Name) {
+					documented = nested.Class
+				}
+			}
+			if !assert.NotNil(t, documented) {
+				return
+			}
+			var actual []string
+			for _, target := range documented.Relation.ToClasses {
+				actual = append(actual, target.String())
+			}
+			assert.Equal(t, testCase.Expected, actual)
+			canonical := store.Classes[child.Name.String()]
+			assert.Len(t, canonical.Relation.ToClasses, 3)
+			assert.Len(t, canonical.Documentation.RelationTargetDescriptions, 3)
+			if value.Match {
+				assert.Empty(t, documented.Documentation.RelationTargetDescriptions)
+				assert.Empty(t, documented.Documentation.DatasourceRelationTargetDescriptions)
+				assert.Contains(t, documented.Documentation.DatasourceDescriptionWhenDefinedAsChild, getDevnetObjectDocumentationLink(value.Parent))
+			} else {
+				assert.Len(t, documented.Documentation.RelationTargetDescriptions, 3)
+			}
+		})
+	}
+}
+
 type nestedDocumentationClassExpected struct {
 	Class          string
 	Depth          int

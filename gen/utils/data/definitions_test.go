@@ -105,6 +105,7 @@ documentation:
   description: A tenant.
 relation_info:
   type: named
+  target_matches_parent_class: true
   to_classes:
     - vz:BrCP
 properties:
@@ -145,14 +146,13 @@ test_config:
       role: parent
       ignore_changes:
         - relation_l3extrs_redistribute_pol
-      target_classes:
-        - fvBD
 `)
 
 	parsedDefinition, err := parseClassDefinition(yamlBytes)
 	assert.NoError(t, err, test.MessageUnexpectedError(err))
 	assert.Equal(t, "tenant", parsedDefinition.ResourceName)
 	assert.Equal(t, "tenants", parsedDefinition.ResourceNameNested)
+	assert.True(t, parsedDefinition.RelationInfo.TargetMatchesParentClass)
 	assert.Equal(t, []string{"name"}, parsedDefinition.IdentifiedBy)
 	assert.Equal(t, []ArtifactEnum{ResourceArtifact, DatasourceArtifact}, parsedDefinition.Artifacts)
 	assert.Equal(t, []string{"certificate.pem"}, parsedDefinition.ExampleFiles)
@@ -207,7 +207,6 @@ test_config:
 	assert.Equal(t, ResourceReference, parsedDefinition.TestConfig.Dependencies[0].ReferenceType)
 	assert.Equal(t, Parent, parsedDefinition.TestConfig.Dependencies[0].Role)
 	assert.Equal(t, []string{"relation_l3extrs_redistribute_pol"}, parsedDefinition.TestConfig.Dependencies[0].IgnoreChanges)
-	assert.Equal(t, []string{"fvBD"}, parsedDefinition.TestConfig.Dependencies[0].TargetClasses)
 }
 
 // TestParseClassDefinition_UnknownField at the top level.
@@ -249,18 +248,26 @@ func TestParseClassDefinition_UnknownFieldNestedTestConfig(t *testing.T) {
 	t.Parallel()
 	test.InitializeTest(t)
 
-	yamlBytes := []byte(`
+	testCases := []test.TestCase{
+		{Name: "unknown_dependency_field", Input: "unknown_dep_field: x", Expected: "unknown_dep_field"},
+		{Name: "removed_target_classes", Input: "target_classes: [fvBD]", Expected: "target_classes"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			yamlBytes := []byte(`
 test_config:
   dependencies:
     - class_name: fvTenant
       reference: aci_tenant.test.id
       role: parent
-      unknown_dep_field: x
-`)
+      ` + testCase.Input.(string) + "\n")
 
-	_, err := parseClassDefinition(yamlBytes)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown_dep_field")
+			_, err := parseClassDefinition(yamlBytes)
+			assert.Error(t, err)
+			assert.Contains(t, err.Error(), testCase.Expected.(string))
+		})
+	}
 }
 
 // TestParseClassDefinition_InvalidEnumValues exercises every enum surface

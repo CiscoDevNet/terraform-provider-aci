@@ -40,8 +40,6 @@ test_config:
         - class_name: fvTenant
       reference: aci_l3_outside.test.id
     role: parent
-    target_classes:
-    - l3extInstP
   - class_name: l3extInstP
     dependencies:
     - class_name: l3extOut
