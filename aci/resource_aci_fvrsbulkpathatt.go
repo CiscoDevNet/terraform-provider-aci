@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 
 	"github.com/ciscoecosystem/aci-go-client/v2/client"
 	"github.com/ciscoecosystem/aci-go-client/v2/container"
@@ -204,10 +205,19 @@ func bulkStaticPathRequest(aciClient *client.Client, method string, epgDn string
 	if err != nil {
 		return nil, diag.FromErr(err)
 	}
-	respCont, _, err := aciClient.Do(req)
+	respCont, response, err := aciClient.Do(req)
 	if err != nil {
 		return respCont, diag.FromErr(err)
 	}
+	// An empty child collection is valid when all static paths were removed outside Terraform.
+	if method == http.MethodGet && response != nil &&
+		response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices &&
+		models.G(respCont, "totalCount") == "0" {
+		if children, ok := respCont.S("imdata").Data().([]interface{}); ok && len(children) == 0 {
+			return respCont, nil
+		}
+	}
+
 	err = client.CheckForErrors(respCont, method, false)
 	if err != nil {
 		return respCont, diag.FromErr(err)
